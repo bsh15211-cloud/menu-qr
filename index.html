@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Menu</title>
+<style>
+  :root{--bg:#faf7f2;--card:#fff;--ink:#222;--muted:#777;--accent:#c0392b;--line:#eee}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans",sans-serif;background:var(--bg);color:var(--ink)}
+  header{position:sticky;top:0;z-index:5;background:var(--accent);color:#fff;padding:14px 16px 10px}
+  h1{margin:0 0 8px;font-size:20px}
+  .langs{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;-webkit-overflow-scrolling:touch}
+  .langs button{flex:0 0 auto;border:1px solid rgba(255,255,255,.6);background:transparent;color:#fff;border-radius:16px;padding:6px 12px;font-size:14px}
+  .langs button.on{background:#fff;color:var(--accent);font-weight:700}
+  main{padding:8px 16px 40px;max-width:640px;margin:0 auto}
+  h2{font-size:17px;margin:22px 0 8px;padding-bottom:4px;border-bottom:2px solid var(--accent)}
+  .item{background:var(--card);border-radius:10px;padding:12px;margin:8px 0;display:flex;gap:12px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+  .item img{width:84px;height:84px;object-fit:cover;border-radius:8px;flex:0 0 auto}
+  .info{flex:1;min-width:0}
+  .row{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+  .name{font-weight:700;font-size:16px}
+  .price{font-weight:700;white-space:nowrap}
+  .ko{color:var(--muted);font-size:13px;margin-top:2px}
+  .desc{font-size:14px;margin-top:6px;line-height:1.4}
+  .msg{padding:40px 0;text-align:center;color:var(--muted)}
+</style>
+</head>
+<body>
+<header><h1 id="title">Menu</h1><div class="langs" id="langs"></div></header>
+<main id="menu"><div class="msg">Loading…</div></main>
+<script>
+// 사용법: index.html?r=<식당코드>
+// 식당코드는 관리자용 [식당목록] 시트에 등록되고 사용이 O여야 열립니다.
+const REGISTRY_ID = '1NTevE_lOeM1JFIQK4tOzHte1eHG8rxr2vlzrr1jKfBA';
+const params = new URLSearchParams(location.search);
+const CODE = (params.get('r')||'').trim().toLowerCase();
+const BASE = params.get('src'); // 테스트용: CSV 폴더 경로
+let SHEET_ID = null;
+
+function gviz(id, sheet){
+  return 'https://docs.google.com/spreadsheets/d/' + id +
+         '/gviz/tq?tqx=out:csv&headers=0&sheet=' + encodeURIComponent(sheet);
+}
+function csvUrl(sheet){
+  if (BASE) return BASE + '/' + encodeURIComponent(sheet) + '.csv';
+  return gviz(SHEET_ID, sheet);
+}
+async function findSheet(){
+  const url = BASE ? BASE + '/' + encodeURIComponent('식당목록') + '.csv' : gviz(REGISTRY_ID, '식당목록');
+  const r = await fetch(url); if(!r.ok) return null;
+  const row = parseCSV(await r.text()).slice(1).find(x =>
+    (x[0]||'').trim().toLowerCase() === CODE && (x[3]||'').trim().toUpperCase() === 'O');
+  if(!row) return null;
+  const m = (row[2]||'').match(/\/d\/([a-zA-Z0-9_-]+)/);
+  return m ? m[1] : ((row[2]||'').trim() || null);
+}
+function parseCSV(t){
+  const rows=[];let row=[],f='',q=false;
+  for(let i=0;i<t.length;i++){const c=t[i];
+    if(q){ if(c=='"'){ if(t[i+1]=='"'){f+='"';i++;} else q=false; } else f+=c; }
+    else if(c=='"') q=true;
+    else if(c==','){row.push(f);f='';}
+    else if(c=='\n'){row.push(f);rows.push(row);row=[];f='';}
+    else if(c!='\r') f+=c;
+  }
+  if(f!==''||row.length){row.push(f);rows.push(row);}
+  return rows;
+}
+async function load(sheet){
+  const r = await fetch(csvUrl(sheet));
+  if(!r.ok) throw new Error(sheet);
+  return parseCSV(await r.text());
+}
+const esc = s => String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+let D = {};
+async function init(){
+  const box = document.getElementById('menu');
+  if(!CODE){ box.innerHTML='<div class="msg">Menu not found.</div>'; return; }
+  try{
+    SHEET_ID = await findSheet();
+    if(!SHEET_ID){ box.innerHTML='<div class="msg">This menu is not available.</div>'; return; }
+    const [info, menu, langs, fixes, tr] = await Promise.all(
+      ['식당정보','메뉴','언어설정','번역수정','번역(자동)'].map(load));
+    const infoMap = Object.fromEntries(info.slice(1).map(r=>[r[0],r[1]]));
+    D.name = infoMap['식당이름'] || 'Menu';
+    D.cur = (infoMap['통화표시']||'').trim();
+    D.menu = menu.slice(1).filter(r=>r[1] && r[1].trim());
+    D.menuAll = menu.slice(1);
+    D.langs = langs.slice(1).filter(r=>r[0] && r[0].trim()).map(r=>({code:r[0].trim(),name:(r[1]||r[0]).trim()}));
+    D.langs.push({code:'ko',name:'한국어'});
+    D.fix = {};
+    fixes.slice(1).forEach(r=>{ if(r[0]&&r[1]&&r[2]) D.fix[r[1].trim()+'|'+r[0].trim()] = r[2].trim(); });
+    // 번역(자동): 1행 언어코드, 2행 필드명, 3행부터 메뉴 순서대로
+    D.tr = {}; const hdr = tr[0]||[], fld = tr[1]||[];
+    const key = {'카테고리':0,'메뉴명':1,'설명':2};
+    for(let c=1;c<hdr.length;c++){
+      const code=(hdr[c]||'').trim(); if(!code) continue;
+      for(let r=2;r<tr.length;r++){
+        const src = D.menuAll[r-2]; if(!src) continue;
+        const k = key[(fld[c]||'').trim()]; if(k===undefined) continue;
+        const orig=(src[k]||'').trim(), val=(tr[r][c]||'').trim();
+        if(orig && val) D.tr[code+'|'+orig]=val;
+      }
+    }
+    document.getElementById('title').textContent = D.name;
+    document.title = D.name;
+    let saved=null; try{ saved = localStorage.getItem('menuLang'); }catch(e){}
+    const first = D.langs[0].code;
+    setLang(D.langs.some(l=>l.code===saved) ? saved : first);
+  }catch(e){
+    document.getElementById('menu').innerHTML='<div class="msg">Menu could not be loaded.</div>';
+  }
+}
+function t(code, ko){
+  ko=(ko||'').trim(); if(!ko || code==='ko') return ko;
+  return D.fix[code+'|'+ko] || D.tr[code+'|'+ko] || ko;
+}
+function price(p){
+  p=(p||'').trim(); if(!p) return '';
+  const n=Number(p.replace(/[^0-9.]/g,''));
+  const s = isNaN(n)? p : n.toLocaleString('en-US');
+  if(!D.cur || D.cur==='원' || D.cur==='₩') return '₩'+s;
+  return s+' '+D.cur;
+}
+function setLang(code){
+  try{ localStorage.setItem('menuLang', code); }catch(e){}
+  document.documentElement.lang = code;
+  document.getElementById('langs').innerHTML = D.langs.map(l=>
+    `<button class="${l.code===code?'on':''}" onclick="setLang('${esc(l.code)}')">${esc(l.name)}</button>`).join('');
+  const groups=[]; const idx={};
+  D.menu.forEach(r=>{
+    if((r[5]||'').trim().toUpperCase()==='X') return;
+    const cat=(r[0]||'').trim();
+    if(!(cat in idx)){ idx[cat]=groups.length; groups.push({cat,items:[]}); }
+    groups[idx[cat]].items.push(r);
+  });
+  document.getElementById('menu').innerHTML = groups.map(g=>
+    (g.cat?`<h2>${esc(t(code,g.cat))}</h2>`:'') + g.items.map(r=>`
+    <div class="item">
+      ${(r[4]||'').trim()?`<img src="${esc(r[4].trim())}" alt="" loading="lazy">`:''}
+      <div class="info">
+        <div class="row"><span class="name">${esc(t(code,r[1]))}</span><span class="price">${esc(price(r[3]))}</span></div>
+        ${code!=='ko'?`<div class="ko">${esc(r[1])}</div>`:''}
+        ${(r[2]||'').trim()?`<div class="desc">${esc(t(code,r[2]))}</div>`:''}
+      </div>
+    </div>`).join('')).join('') || '<div class="msg">—</div>';
+}
+init();
+</script>
+</body>
+</html>
