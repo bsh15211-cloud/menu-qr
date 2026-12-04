@@ -117,21 +117,29 @@ function show(){
 async function init(){
   const box = document.getElementById('menu');
   if(!CODE){ box.innerHTML='<div class="msg">Menu not found.</div>'; return; }
-  // 1) 이전에 본 메뉴가 있으면 즉시 표시 (재방문·언어전환 시 바로 보임)
-  const cache = readCache();
   let shown = false;
-  if(cache && cache.id && cache.raw){ try{ build(cache.raw); show(); shown = true; }catch(e){} }
+  const tryShow = v => { if(!v || !v.raw) return false; try{ build(v.raw); show(); shown = true; return true; }catch(e){ return false; } };
+  // 1) 이 휴대폰에 저장된 메뉴 → 즉시 표시
+  const cache = readCache();
+  tryShow(cache);
+  // 2) 미리 저장본(data/식당코드.json) → 처음 온 손님도 바로 표시
+  const snap = fetch('data/' + encodeURIComponent(CODE) + '.json', {cache:'no-cache'})
+    .then(r => r.ok ? r.json() : null).catch(() => null);
+  // 3) 구글 시트에서 최신 내용 읽기 (식당목록 확인과 동시에 시작)
+  const reg = findSheet().then(id => ({id}), () => ({err:true}));
+  const s = await snap;
+  if(!shown) tryShow(s);
+  const guessId = (cache && cache.id) || (s && s.id);
+  let data = guessId ? fetchAll(guessId) : null;
+  if(data) data.catch(()=>{});
+  const res = await reg;
+  if(res.err){ if(!shown) box.innerHTML='<div class="msg">Menu could not be loaded. Please try again.</div>'; return; }
+  if(!res.id){ dropCache(); box.innerHTML='<div class="msg">This menu is not available.</div>'; return; }
   try{
-    // 2) 식당목록 확인과 메뉴 시트 읽기를 동시에 시작
-    const reg = findSheet();
-    let data = cache && cache.id ? fetchAll(cache.id) : null;
-    if(data) data.catch(()=>{});
-    const id = await reg;
-    if(!id){ dropCache(); box.innerHTML='<div class="msg">This menu is not available.</div>'; return; }
-    if(!data || id !== cache.id) data = fetchAll(id);
+    if(!data || res.id !== guessId) data = fetchAll(res.id);
     const raw = await data;
     build(raw); show();
-    writeCache({id, raw});
+    writeCache({id: res.id, raw});
   }catch(e){
     if(!shown) box.innerHTML='<div class="msg">Menu could not be loaded. Please try again.</div>';
   }
