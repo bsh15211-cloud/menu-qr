@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QR 카드 만들기</title>
+<script src="vendor/qrcode.js"></script>
+<style>
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans KR",sans-serif;background:#f4f4f4;color:#222}
+  main{max-width:640px;margin:0 auto;padding:16px}
+  h1{font-size:20px}
+  label{display:block;margin:12px 0 4px;font-weight:600}
+  input{width:100%;box-sizing:border-box;font-size:16px;padding:10px;border:1px solid #ccc;border-radius:8px}
+  .btns{display:flex;gap:8px;margin:16px 0;flex-wrap:wrap}
+  button{font-size:16px;padding:10px 16px;border:0;border-radius:8px;background:#c0392b;color:#fff}
+  button.sub{background:#555}
+  canvas{width:100%;max-width:400px;display:block;margin:0 auto;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.15)}
+  .url{word-break:break-all;font-size:13px;color:#555;text-align:center;margin-top:8px}
+  .hint{font-size:13px;color:#666}
+  @media print{ main>*:not(#out){display:none} #out .url{display:none} canvas{box-shadow:none;width:10cm;max-width:none} body{background:#fff} }
+</style>
+</head>
+<body>
+<main>
+  <h1>테이블용 QR 카드 만들기</h1>
+  <p class="hint">[식당목록] 시트에 등록하고 사용을 O로 한 식당만 메뉴판이 열립니다.</p>
+  <label for="code">식당코드</label>
+  <input id="code" placeholder="예: sample" autocapitalize="off">
+  <label for="name">카드에 넣을 식당 이름 (선택)</label>
+  <input id="name" placeholder="예: 샘플식당">
+  <div class="btns">
+    <button onclick="make()">QR 만들기</button>
+    <button class="sub" onclick="save()">이미지 저장</button>
+    <button class="sub" onclick="window.print()">인쇄</button>
+  </div>
+  <div id="out"><canvas id="cv" width="600" height="840"></canvas><div class="url" id="url"></div></div>
+</main>
+<script>
+const BASE = location.href.replace(/qr\.html.*$/,'');
+function menuUrl(code){ return BASE + '?r=' + encodeURIComponent(code.trim().toLowerCase()); }
+function make(){
+  const code = document.getElementById('code').value.trim();
+  if(!code){ alert('식당코드를 입력하세요'); return; }
+  const name = document.getElementById('name').value.trim();
+  const url = menuUrl(code);
+  document.getElementById('url').textContent = url;
+  const qr = qrcode(0,'M'); qr.addData(url); qr.make();
+  const cv = document.getElementById('cv'), g = cv.getContext('2d');
+  const W=600,H=840; g.fillStyle='#fff'; g.fillRect(0,0,W,H);
+  g.fillStyle='#c0392b'; g.fillRect(0,0,W,130);
+  g.fillStyle='#fff'; g.textAlign='center'; g.textBaseline='middle';
+  g.font='bold 44px sans-serif'; g.fillText('MENU', W/2, name?48:65);
+  if(name){ g.font='28px sans-serif'; g.fillText(name, W/2, 98); }
+  const n = qr.getModuleCount(), size = 400, cell = size/n, x0=(W-size)/2, y0=170;
+  g.fillStyle='#000';
+  for(let r=0;r<n;r++) for(let c=0;c<n;c++) if(qr.isDark(r,c))
+    g.fillRect(Math.floor(x0+c*cell), Math.floor(y0+r*cell), Math.ceil(cell), Math.ceil(cell));
+  g.fillStyle='#222'; g.font='bold 30px sans-serif';
+  g.fillText('Scan for menu in your language', W/2, 640);
+  g.font='26px sans-serif'; g.fillStyle='#444';
+  g.fillText('扫码看菜单 · 掃碼看菜單 · メニューはこちら', W/2, 695);
+  g.fillText('Xem thực đơn · ดูเมนู · Lihat menu', W/2, 740);
+  g.fillStyle='#999'; g.font='20px sans-serif';
+  g.fillText('English · 中文 · 日本語 · Tiếng Việt · ไทย · Indonesia', W/2, 795);
+}
+function save(){
+  const code = document.getElementById('code').value.trim();
+  if(!code){ alert('먼저 QR을 만드세요'); return; }
+  const a=document.createElement('a'); a.download='QR_'+code+'.png';
+  a.href=document.getElementById('cv').toDataURL('image/png'); a.click();
+}
+const p = new URLSearchParams(location.search);
+if(p.get('r')){ document.getElementById('code').value=p.get('r'); document.getElementById('name').value=p.get('name')||''; make(); }
+</script>
+</body>
+</html>
