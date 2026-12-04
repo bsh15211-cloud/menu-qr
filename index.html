@@ -124,6 +124,12 @@ function price(p){
   if(!D.cur || D.cur==='원' || D.cur==='₩') return '₩'+s;
   return s+' '+D.cur;
 }
+// 구글 드라이브 공유 링크를 사진 주소로 바꿈
+function photo(u){
+  u=(u||'').trim(); if(!u) return '';
+  const m = u.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:export=\w+&)?id=)([a-zA-Z0-9_-]+)/);
+  return m ? 'https://drive.google.com/thumbnail?id=' + m[1] + '&sz=w600' : u;
+}
 function setLang(code){
   try{ localStorage.setItem('menuLang', code); }catch(e){}
   document.documentElement.lang = code;
@@ -139,7 +145,7 @@ function setLang(code){
   document.getElementById('menu').innerHTML = groups.map(g=>
     (g.cat?`<h2>${esc(t(code,g.cat))}</h2>`:'') + g.items.map(r=>`
     <div class="item">
-      ${(r[4]||'').trim()?`<img src="${esc(r[4].trim())}" alt="" loading="lazy">`:''}
+      ${photo(r[4])?`<img src="${esc(photo(r[4]))}" alt="" loading="lazy" onerror="this.remove()">`:''}
       <div class="info">
         <div class="row"><span class="name">${esc(t(code,r[1]))}</span><span class="price">${esc(price(r[3]))}</span></div>
         ${code!=='ko'?`<div class="ko">${esc(r[1])}</div>`:''}
