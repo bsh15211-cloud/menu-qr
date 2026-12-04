@@ -23,12 +23,14 @@
   .price{font-weight:700;white-space:nowrap}
   .ko{color:var(--muted);font-size:13px;margin-top:2px}
   .desc{font-size:14px;margin-top:6px;line-height:1.4}
+  .sk{height:84px;border-radius:10px;margin:12px 0;background:linear-gradient(90deg,#eee 25%,#f6f6f6 50%,#eee 75%);background-size:200% 100%;animation:sk 1.2s infinite}
+  @keyframes sk{to{background-position:-200% 0}}
   .msg{padding:40px 0;text-align:center;color:var(--muted)}
 </style>
 </head>
 <body>
 <header><h1 id="title">Menu</h1><div class="langs" id="langs"></div></header>
-<main id="menu"><div class="msg">Loading…</div></main>
+<main id="menu"><div class="sk"></div><div class="sk"></div><div class="sk"></div><div class="sk"></div></main>
 <script>
 // 사용법: index.html?r=<식당코드>
 // 식당코드는 관리자용 [식당목록] 시트에 등록되고 사용이 O여야 열립니다.
@@ -75,42 +77,63 @@ async function load(sheet){
 const esc = s => String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
 let D = {};
+const SHEETS = ['식당정보','메뉴','언어설정','번역수정','번역(자동)'];
+const CKEY = 'menuCache:' + CODE;
+function readCache(){ try{ return JSON.parse(localStorage.getItem(CKEY)); }catch(e){ return null; } }
+function writeCache(v){ try{ localStorage.setItem(CKEY, JSON.stringify(v)); }catch(e){} }
+function dropCache(){ try{ localStorage.removeItem(CKEY); }catch(e){} }
+function fetchAll(id){ SHEET_ID = id; return Promise.all(SHEETS.map(load)); }
+function build(raw){
+  const [info, menu, langs, fixes, tr] = raw;
+  const infoMap = Object.fromEntries(info.slice(1).map(r=>[r[0],r[1]]));
+  D = {};
+  D.name = infoMap['식당이름'] || 'Menu';
+  D.cur = (infoMap['통화표시']||'').trim();
+  D.menu = menu.slice(1).filter(r=>r[1] && r[1].trim());
+  D.menuAll = menu.slice(1);
+  D.langs = langs.slice(1).filter(r=>r[0] && r[0].trim()).map(r=>({code:r[0].trim(),name:(r[1]||r[0]).trim()}));
+  D.langs.push({code:'ko',name:'한국어'});
+  D.fix = {};
+  fixes.slice(1).forEach(r=>{ if(r[0]&&r[1]&&r[2]) D.fix[r[1].trim()+'|'+r[0].trim()] = r[2].trim(); });
+  // 번역(자동): 1행 언어코드, 2행 필드명, 3행부터 메뉴 순서대로
+  D.tr = {}; const hdr = tr[0]||[], fld = tr[1]||[];
+  const key = {'카테고리':0,'메뉴명':1,'설명':2};
+  for(let c=1;c<hdr.length;c++){
+    const code=(hdr[c]||'').trim(); if(!code) continue;
+    for(let r=2;r<tr.length;r++){
+      const src = D.menuAll[r-2]; if(!src) continue;
+      const k = key[(fld[c]||'').trim()]; if(k===undefined) continue;
+      const orig=(src[k]||'').trim(), val=(tr[r][c]||'').trim();
+      if(orig && val) D.tr[code+'|'+orig]=val;
+    }
+  }
+}
+function show(){
+  document.getElementById('title').textContent = D.name;
+  document.title = D.name;
+  let saved=null; try{ saved = localStorage.getItem('menuLang'); }catch(e){}
+  setLang(D.langs.some(l=>l.code===saved) ? saved : D.langs[0].code);
+}
 async function init(){
   const box = document.getElementById('menu');
   if(!CODE){ box.innerHTML='<div class="msg">Menu not found.</div>'; return; }
+  // 1) 이전에 본 메뉴가 있으면 즉시 표시 (재방문·언어전환 시 바로 보임)
+  const cache = readCache();
+  let shown = false;
+  if(cache && cache.id && cache.raw){ try{ build(cache.raw); show(); shown = true; }catch(e){} }
   try{
-    SHEET_ID = await findSheet();
-    if(!SHEET_ID){ box.innerHTML='<div class="msg">This menu is not available.</div>'; return; }
-    const [info, menu, langs, fixes, tr] = await Promise.all(
-      ['식당정보','메뉴','언어설정','번역수정','번역(자동)'].map(load));
-    const infoMap = Object.fromEntries(info.slice(1).map(r=>[r[0],r[1]]));
-    D.name = infoMap['식당이름'] || 'Menu';
-    D.cur = (infoMap['통화표시']||'').trim();
-    D.menu = menu.slice(1).filter(r=>r[1] && r[1].trim());
-    D.menuAll = menu.slice(1);
-    D.langs = langs.slice(1).filter(r=>r[0] && r[0].trim()).map(r=>({code:r[0].trim(),name:(r[1]||r[0]).trim()}));
-    D.langs.push({code:'ko',name:'한국어'});
-    D.fix = {};
-    fixes.slice(1).forEach(r=>{ if(r[0]&&r[1]&&r[2]) D.fix[r[1].trim()+'|'+r[0].trim()] = r[2].trim(); });
-    // 번역(자동): 1행 언어코드, 2행 필드명, 3행부터 메뉴 순서대로
-    D.tr = {}; const hdr = tr[0]||[], fld = tr[1]||[];
-    const key = {'카테고리':0,'메뉴명':1,'설명':2};
-    for(let c=1;c<hdr.length;c++){
-      const code=(hdr[c]||'').trim(); if(!code) continue;
-      for(let r=2;r<tr.length;r++){
-        const src = D.menuAll[r-2]; if(!src) continue;
-        const k = key[(fld[c]||'').trim()]; if(k===undefined) continue;
-        const orig=(src[k]||'').trim(), val=(tr[r][c]||'').trim();
-        if(orig && val) D.tr[code+'|'+orig]=val;
-      }
-    }
-    document.getElementById('title').textContent = D.name;
-    document.title = D.name;
-    let saved=null; try{ saved = localStorage.getItem('menuLang'); }catch(e){}
-    const first = D.langs[0].code;
-    setLang(D.langs.some(l=>l.code===saved) ? saved : first);
+    // 2) 식당목록 확인과 메뉴 시트 읽기를 동시에 시작
+    const reg = findSheet();
+    let data = cache && cache.id ? fetchAll(cache.id) : null;
+    if(data) data.catch(()=>{});
+    const id = await reg;
+    if(!id){ dropCache(); box.innerHTML='<div class="msg">This menu is not available.</div>'; return; }
+    if(!data || id !== cache.id) data = fetchAll(id);
+    const raw = await data;
+    build(raw); show();
+    writeCache({id, raw});
   }catch(e){
-    document.getElementById('menu').innerHTML='<div class="msg">Menu could not be loaded.</div>';
+    if(!shown) box.innerHTML='<div class="msg">Menu could not be loaded. Please try again.</div>';
   }
 }
 function t(code, ko){
